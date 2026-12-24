@@ -15,6 +15,7 @@ import { audio } from './audio.js';
 import * as S from './settings.js';
 import * as P from './profile.js';
 import { t, setLang, getLang, detectLang, levelName, applyDom, LANGS } from './i18n.js';
+import { mountFlags, showFlags } from './langflags.js';
 import { onAction, gameInput, pollPads, setupTouch, hasTouch, navigate, focusables, captureNextKey, pad } from './input.js';
 import { getConfig, getScores, submitScore } from './api.js';
 import { framed, exitGame, canExit } from './arcade.js';
@@ -143,6 +144,7 @@ function show(id, push = true) {
   if (push && app.screen && app.screen !== id) app.stack.push(app.screen);
   $$('.screen').forEach((s) => { s.hidden = s.id !== 'scr-' + id; });
   app.screen = id;
+  showFlags(true);
   const builders = { title: buildTitle, select: buildSelect, levels: buildLevels, top: buildTop, settings: buildSettings, help: buildHelp };
   if (builders[id]) builders[id]();
   applyDom($('#scr-' + id));
@@ -157,6 +159,7 @@ function show(id, push = true) {
 function hideScreens() {
   $$('.screen').forEach((s) => { s.hidden = true; });
   app.screen = null;
+  showFlags(false);
 }
 
 function back() {
@@ -198,8 +201,6 @@ function buildTitle() {
     el('div', { class: 'xpbar' }, el('i')),
   );
   card.querySelector('.xpbar i').style.width = Math.round(pct * 100) + '%';
-  const ls = $('#lang-switch');
-  ls.replaceChildren(...LANGS.map((l) => el('button', { type: 'button', 'aria-pressed': String(l === getLang()), text: t('lang.' + l), onclick: () => { setLanguage(l); show('title', false); } })));
   $('#version').textContent = `${cfg.title || 'Laser Cats'} ${cfg.version || ''}`;
   $('#motd').hidden = !cfg.motd;
   $('#motd').textContent = cfg.motd || '';
@@ -210,6 +211,11 @@ function setLanguage(l) {
   setLang(l);
   applyDom();
   for (const k of Object.keys(icons)) delete icons[k];
+  // what is on screen, in the new language
+  if (app.mode === 'paused') buildHudGoals();
+  if (app.screen === 'card') cardTexts();
+  else if (app.screen === 'result') resultTexts();
+  else if (app.screen) show(app.screen, false);
 }
 
 // --- cat select ----------------------------------------------------------------------------------
@@ -343,7 +349,7 @@ function buildSettings() {
   const slider = (key) => el('input', { type: 'range', min: 0, max: 100, value: S.get(key), oninput: (e) => S.set(key, +e.target.value), onchange: () => audio.sfx('ding') });
   const kids = [];
   if (setTab === 'general') {
-    kids.push(row(t('settings.language'), el('select', { onchange: (e) => { setLanguage(e.target.value); buildSettings(); applyDom($('#scr-settings')); } }, ...LANGS.map((l) => el('option', { value: l, selected: l === getLang(), text: t('lang.' + l) })))));
+    kids.push(row(t('settings.language'), el('select', { onchange: (e) => setLanguage(e.target.value) }, ...LANGS.map((l) => el('option', { value: l, selected: l === getLang(), text: t('lang.' + l) })))));
     kids.push(row(t('settings.view'), chips('view', ['2d', '3d'], 'settings.view.')));
     kids.push(row(t('settings.touch'), chips('touch', ['auto', 'on', 'off'], 'settings.touch.')));
     kids.push(row(t('settings.demoIdle'), el('input', { type: 'number', min: 0, max: 600, value: demoIdleSecs(), onchange: (e) => S.set('demoIdle', clamp(+e.target.value || 0, 0, 600)) })));
@@ -474,14 +480,19 @@ function showCard() {
   app.mode = 'card';
   app.resultShown = false;
   audio.play(musicFor(L), L.seed);
+  cardTexts();
+  showHud(false);
+  show('card', false);
+  app.stack = [];
+}
+
+function cardTexts() {
+  const L = LEVELS[app.run.level - 1];
   $('#card-level').textContent = t('level.n', { n: L.n }) + ' · ' + t('diff.' + app.run.difficulty);
   $('#card-name').textContent = levelName(L.n);
   $('#card-scene').textContent = t('scene.' + L.scene);
   $('#card-goals').replaceChildren(...goalItems(L));
   $('#card-hazards').textContent = L.hazards.length ? `${t('hazard.title')}: ${L.hazards.map((h) => t('hazard.' + h)).join(', ')}` : '';
-  showHud(false);
-  show('card', false);
-  app.stack = [];
 }
 
 $('#btn-go').addEventListener('click', () => startPlay());
@@ -519,56 +530,68 @@ $('#btn-quit').addEventListener('click', () => { P.setRun(app.run); toMenu(); })
 
 // --- results -----------------------------------------------------------------------------------------
 
+let resultTexts = () => {}; // fills the result screen in the current language
+
 function onEnd(won) {
   const g = app.game;
   const L = LEVELS[app.run.level - 1];
   const box = $('#res-buttons');
-  $('#res-submit').hidden = true;
-  $('#res-msg').textContent = '';
-  $('#res-table').replaceChildren();
-  $('#res-xp').replaceChildren();
-  $('#res-stars').replaceChildren();
+  let res = null;
   if (won) {
-    const tb = g.timeBonus || 0, hb = g.heartBonus || 0;
     app.run.score += g.score;
     app.run.stars += g.stars || 0;
-    const res = P.winLevel(L.n, g.score, g.stars || 1);
-    $('#res-title').textContent = L.boss ? t('win.boss') : t('win.title');
-    $('#res-stars').append(stars(g.stars || 1));
-    $('#res-text').textContent = levelName(L.n);
-    const tr = (k, v, cls) => el('tr', { class: cls || '' }, el('td', { text: t(k) }), el('td', { text: fmt(v) }));
-    $('#res-table').append(tr('win.score', g.score - tb - hb), tr('win.time', tb), tr('win.hearts', hb), tr('win.total', app.run.score, 'total'));
-    $('#res-xp').append(el('div', { text: t('win.xp', { xp: fmt(res.gainedXp) }) }), el('div', { text: t('win.levelup') }), ...(res.rankUp ? [el('div', { text: t('win.rankup', { rank: t(res.rankUp) }) })] : []));
+    res = P.winLevel(L.n, g.score, g.stars || 1);
     if (res.rankUp) setTimeout(() => audio.sfx('levelup'), 900);
     if (L.n >= MAX_LEVEL) {
       app.run.level = MAX_LEVEL + 1;
       app.run.best = MAX_LEVEL;
       P.setRun(null);
-      box.replaceChildren(el('button', { type: 'button', class: 'primary', text: t('menu.next'), onclick: () => playFilm('ending', () => gameOver(true)) }));
     } else {
       app.run.level = L.n + 1;
       app.run.best = Math.max(app.run.best, app.run.level);
       P.setRun(app.run);
-      box.replaceChildren(
-        el('button', { type: 'button', class: 'primary', text: t('menu.next'), onclick: () => { audio.sfx('select'); prepareLevel(); } }),
-        el('button', { type: 'button', text: t('menu.quit'), onclick: () => toMenu() }));
     }
   } else {
     app.run.lives--;
-    $('#res-title').textContent = t('lose.title');
-    $('#res-text').textContent = t(g.lostReason === 'time' ? 'lose.time' : 'lose.hearts');
-    if (app.run.lives > 0) {
-      P.setRun(app.run);
-      $('#res-xp').append(el('div', { text: t('lose.lives', { n: app.run.lives }) }));
-      box.replaceChildren(
-        el('button', { type: 'button', class: 'primary', text: t('menu.retry'), onclick: () => { audio.sfx('select'); showCard(); } }),
-        el('button', { type: 'button', text: t('menu.quit'), onclick: () => toMenu() }));
-    } else {
+    if (app.run.lives > 0) P.setRun(app.run);
+    else {
       P.setRun(null);
       gameOver(false);
       return;
     }
   }
+  const total = app.run.score, lives = app.run.lives;
+  resultTexts = () => {
+    $('#res-submit').hidden = true;
+    $('#res-msg').textContent = '';
+    $('#res-table').replaceChildren();
+    $('#res-xp').replaceChildren();
+    $('#res-stars').replaceChildren();
+    if (won) {
+      const tb = g.timeBonus || 0, hb = g.heartBonus || 0;
+      $('#res-title').textContent = L.boss ? t('win.boss') : t('win.title');
+      $('#res-stars').append(stars(g.stars || 1));
+      $('#res-text').textContent = levelName(L.n);
+      const tr = (k, v, cls) => el('tr', { class: cls || '' }, el('td', { text: t(k) }), el('td', { text: fmt(v) }));
+      $('#res-table').append(tr('win.score', g.score - tb - hb), tr('win.time', tb), tr('win.hearts', hb), tr('win.total', total, 'total'));
+      $('#res-xp').append(el('div', { text: t('win.xp', { xp: fmt(res.gainedXp) }) }), el('div', { text: t('win.levelup') }), ...(res.rankUp ? [el('div', { text: t('win.rankup', { rank: t(res.rankUp) }) })] : []));
+      if (L.n >= MAX_LEVEL) {
+        box.replaceChildren(el('button', { type: 'button', class: 'primary', text: t('menu.next'), onclick: () => playFilm('ending', () => gameOver(true)) }));
+      } else {
+        box.replaceChildren(
+          el('button', { type: 'button', class: 'primary', text: t('menu.next'), onclick: () => { audio.sfx('select'); prepareLevel(); } }),
+          el('button', { type: 'button', text: t('menu.quit'), onclick: () => toMenu() }));
+      }
+    } else {
+      $('#res-title').textContent = t('lose.title');
+      $('#res-text').textContent = t(g.lostReason === 'time' ? 'lose.time' : 'lose.hearts');
+      $('#res-xp').append(el('div', { text: t('lose.lives', { n: lives }) }));
+      box.replaceChildren(
+        el('button', { type: 'button', class: 'primary', text: t('menu.retry'), onclick: () => { audio.sfx('select'); showCard(); } }),
+        el('button', { type: 'button', text: t('menu.quit'), onclick: () => toMenu() }));
+    }
+  };
+  resultTexts();
   showHud(false);
   app.mode = 'result';
   app.stack = [];
@@ -578,18 +601,22 @@ function onEnd(won) {
 function gameOver(victory) {
   const run = app.run;
   if (victory) { app.mode = 'result'; audio.play('title', 7); }
-  $('#res-title').textContent = victory ? t('end.title') : t('over.title');
   $('#res-stars').replaceChildren();
-  $('#res-text').textContent = t('over.score', { score: fmt(run.score) });
   $('#res-table').replaceChildren();
   $('#res-xp').replaceChildren();
+  $('#res-msg').textContent = '';
   $('#res-name').value = S.get('name') || '';
-  $('#res-name').placeholder = t('misc.anonymous');
   $('#res-submit').hidden = run.score <= 0;
   $('#btn-submit').disabled = false;
-  $('#res-buttons').replaceChildren(
-    el('button', { type: 'button', class: run.score > 0 ? '' : 'primary', text: t('menu.newrun'), onclick: () => { audio.sfx('select'); show('select'); } }),
-    el('button', { type: 'button', text: t('menu.quit'), onclick: () => toMenu() }));
+  resultTexts = () => {
+    $('#res-title').textContent = victory ? t('end.title') : t('over.title');
+    $('#res-text').textContent = t('over.score', { score: fmt(run.score) });
+    $('#res-name').placeholder = t('misc.anonymous');
+    $('#res-buttons').replaceChildren(
+      el('button', { type: 'button', class: run.score > 0 ? '' : 'primary', text: t('menu.newrun'), onclick: () => { audio.sfx('select'); show('select'); } }),
+      el('button', { type: 'button', text: t('menu.quit'), onclick: () => toMenu() }));
+  };
+  resultTexts();
   showHud(false);
   app.stack = [];
   show('result', false);
@@ -947,6 +974,7 @@ async function boot() {
   resize();
   // query flags: ?demo=1 starts the demo, ?level=N&difficulty=x jumps into a level (for kiosks/tests)
   const q = new URLSearchParams(location.search);
+  mountFlags(Object.fromEntries(LANGS.map((l) => [l, t('lang.' + l)])), (l) => { audio.sfx('click'); setLanguage(l); });
   toMenu();
   if (q.get('lang') && LANGS.includes(q.get('lang'))) { setLanguage(q.get('lang')); show('title', false); }
   if (q.get('view')) S.set('view', q.get('view') === '3d' ? '3d' : '2d');

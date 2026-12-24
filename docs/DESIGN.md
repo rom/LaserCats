@@ -240,7 +240,7 @@ Content-Security-Policy the server sends.
 checks it), 40 level names per language and helpers to fill
 placeholders. DOM elements carry `data-i18n` / `data-i18n-attr`. The
 language is detected from the browser on the first visit and can be
-switched on the title screen or in Settings. Adding a language means
+switched with the flags in the top right corner or in Settings. Adding a language means
 adding one dictionary and one list of level names.
 
 ## Arcade launcher integration
