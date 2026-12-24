@@ -48,7 +48,9 @@ a 4K TV. The server is a single, hardened Go binary.
   offline).
 * **Demo mode:** the computer plays (and wins) random levels; it starts by
   itself after some idle time on the title screen.
-* **Online help, English and Swedish**, six colour themes plus custom
+* **English and Swedish**: follows the browser, or pick a flag in the top
+  right corner.
+* **Online help**, six colour themes plus custom
   accent and HUD colours, rebindable keys, graphics quality, reduced
   motion, volumes.
 * **Music for every level** (procedurally composed per level in 13

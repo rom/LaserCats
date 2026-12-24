@@ -1,5 +1,5 @@
 // Headless checks of the client logic (run with: node tests/game.test.mjs).
-// - English and Swedish have the same keys and 40 level names each.
+// - English and Swedish have the same keys, placeholders and 40 level names each.
 // - Every level can be built, and the demo autopilot wins every level
 //   (bosses included) on normal difficulty with the stats a player would
 //   have when reaching it.
@@ -13,6 +13,8 @@ const check = (ok, msg) => { if (!ok) { failed++; console.error('FAIL', msg); } 
 
 const en = Object.keys(_dicts.en), sv = Object.keys(_dicts.sv);
 check(en.every((k) => k in _dicts.sv), 'Swedish lacks: ' + en.filter((k) => !(k in _dicts.sv)).join(', '));
+const placeholders = (s) => (String(s).match(/\{\w+\}/g) || []).sort().join();
+for (const k of en) check(placeholders(_dicts.sv[k]) === placeholders(_dicts.en[k]), 'placeholders: ' + k);
 check(sv.every((k) => k in _dicts.en), 'English lacks: ' + sv.filter((k) => !(k in _dicts.en)).join(', '));
 check(_levelNames.en.length === LEVELS.length && _levelNames.sv.length === LEVELS.length, 'level names');
 
